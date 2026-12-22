@@ -6,87 +6,145 @@ if (!isset($_SESSION['rol']) || $_SESSION['rol'] != 'admin') { header("Location:
 
 $msg = ''; $msg_tipo = 'success';
 
-// CREAR
+
+function procesarImagenProducto(string $fileKey, string &$error): ?string {
+    if (empty($_FILES[$fileKey]['name']) || $_FILES[$fileKey]['error'] !== UPLOAD_ERR_OK) {
+        return null; // No se subió ningún archivo
+    }
+    $extension = strtolower(pathinfo($_FILES[$fileKey]['name'], PATHINFO_EXTENSION));
+    $allowed   = ['jpg','jpeg','png','gif','webp'];
+    if (!in_array($extension, $allowed, true)) {
+        $error = 'Solo se permiten imágenes JPG, PNG, GIF o WEBP.';
+        return false;
+    }
+    if (!getimagesize($_FILES[$fileKey]['tmp_name'])) {
+        $error = 'El archivo subido no es una imagen válida.';
+        return false;
+    }
+    $destDir = __DIR__ . '/../images/productos/';
+    if (!is_dir($destDir)) { mkdir($destDir, 0755, true); }
+    $nombre   = uniqid('prod_') . '.' . $extension;
+    $rutaAbs  = $destDir . $nombre;
+    $rutaRel  = 'images/productos/' . $nombre;
+    if (!move_uploaded_file($_FILES[$fileKey]['tmp_name'], $rutaAbs)) {
+        $error = 'No se pudo guardar la imagen. Verifica permisos de la carpeta.';
+        return false;
+    }
+    return $rutaRel;
+}
+
+// ─── CREAR ─────────────────────────────────────────────────────────────────
 if (isset($_POST['crear'])) {
     $nombre = trim($_POST['nombre'] ?? '');
-    $desc = trim($_POST['descripcion'] ?? '');
+    $desc   = trim($_POST['descripcion'] ?? '');
     $precio = floatval($_POST['precio'] ?? 0);
-    $stock = intval($_POST['stock'] ?? 0);
-    $imagen = trim($_POST['imagen'] ?? '');
+    $stock  = intval($_POST['stock'] ?? 0);
     $id_cat = intval($_POST['id_categoria'] ?? 0);
-    $disp = isset($_POST['disponible']) ? 1 : 0;
-    $fav = isset($_POST['favorito']) ? 1 : 0;
-    $est = isset($_POST['estrella']) ? 1 : 0;
+    $disp   = isset($_POST['disponible']) ? 1 : 0;
+    $fav    = isset($_POST['favorito'])   ? 1 : 0;
+    $est    = isset($_POST['estrella'])   ? 1 : 0;
 
     if ($nombre === '' || $precio < 0 || $stock < 0) {
         $msg = "Completa correctamente nombre, precio y stock.";
         $msg_tipo = 'error';
     } else {
-        $stmt = mysqli_prepare($conexion,
-            "INSERT INTO productos (nombre,descripcion,precio,stock,imagen,disponible,id_categoria,favorito,estrella) VALUES (?,?,?,?,?,?,?,?,?)");
-        if ($stmt) {
-            mysqli_stmt_bind_param($stmt,"ssdisiiii",$nombre,$desc,$precio,$stock,$imagen,$disp,$id_cat,$fav,$est);
-            if (mysqli_stmt_execute($stmt)) {
-                $msg = "Producto creado correctamente ✅";
-                $msg_tipo = 'success';
+        $errImg = '';
+        $imagen = procesarImagenProducto('imagen_archivo', $errImg);
+        if ($imagen === false) {
+            $msg = $errImg;
+            $msg_tipo = 'error';
+        } else {
+            $imagen = $imagen ?? '';
+            $stmt = mysqli_prepare($conexion,
+                "INSERT INTO productos (nombre,descripcion,precio,stock,imagen,disponible,id_categoria,favorito,estrella) VALUES (?,?,?,?,?,?,?,?,?)");
+            if ($stmt) {
+                mysqli_stmt_bind_param($stmt,"ssdisiiii",$nombre,$desc,$precio,$stock,$imagen,$disp,$id_cat,$fav,$est);
+                if (mysqli_stmt_execute($stmt)) {
+                    $msg = "Producto creado correctamente ✅";
+                    $msg_tipo = 'success';
+                } else {
+                    $msg = "Error al crear el producto. Intenta nuevamente.";
+                    $msg_tipo = 'error';
+                }
+                mysqli_stmt_close($stmt);
             } else {
-                $msg = "Error al crear el producto. Intenta nuevamente.";
+                $msg = "Error interno al preparar la consulta.";
                 $msg_tipo = 'error';
             }
-            mysqli_stmt_close($stmt);
-        } else {
-            $msg = "Error interno al preparar la consulta.";
-            $msg_tipo = 'error';
         }
     }
 }
 
-// EDITAR
+// ─── EDITAR ────────────────────────────────────────────────────────────────
 if (isset($_POST['editar'])) {
-    $id = intval($_POST['id_producto']);
+    $id     = intval($_POST['id_producto']);
     $nombre = trim($_POST['nombre'] ?? '');
-    $desc = trim($_POST['descripcion'] ?? '');
+    $desc   = trim($_POST['descripcion'] ?? '');
     $precio = floatval($_POST['precio'] ?? 0);
-    $stock = intval($_POST['stock'] ?? 0);
-    $imagen = trim($_POST['imagen'] ?? '');
+    $stock  = intval($_POST['stock'] ?? 0);
     $id_cat = intval($_POST['id_categoria'] ?? 0);
-    $disp = isset($_POST['disponible']) ? 1 : 0;
-    $fav = isset($_POST['favorito']) ? 1 : 0;
-    $est = isset($_POST['estrella']) ? 1 : 0;
+    $disp   = isset($_POST['disponible']) ? 1 : 0;
+    $fav    = isset($_POST['favorito'])   ? 1 : 0;
+    $est    = isset($_POST['estrella'])   ? 1 : 0;
+    $imgActual = trim($_POST['imagen_actual'] ?? '');
 
     if ($nombre === '' || $precio < 0 || $stock < 0) {
         $msg = "Completa correctamente nombre, precio y stock.";
         $msg_tipo = 'error';
     } else {
-        $stmt = mysqli_prepare($conexion,
-            "UPDATE productos SET nombre=?,descripcion=?,precio=?,stock=?,imagen=?,disponible=?,id_categoria=?,favorito=?,estrella=? WHERE id_producto=?");
-        if ($stmt) {
-            mysqli_stmt_bind_param($stmt,"ssdisiiiii",$nombre,$desc,$precio,$stock,$imagen,$disp,$id_cat,$fav,$est,$id);
-            if (mysqli_stmt_execute($stmt)) {
-                $msg = "Producto actualizado ✅";
-                $msg_tipo = 'success';
+        $errImg = '';
+        $nuevaImg = procesarImagenProducto('imagen_archivo', $errImg);
+        if ($nuevaImg === false) {
+            $msg = $errImg;
+            $msg_tipo = 'error';
+        } else {
+            // Si se subió imagen nueva, usarla; si no, conservar la actual
+            $imagen = $nuevaImg ?? $imgActual;
+
+            // Eliminar imagen antigua si se reemplazó
+            if ($nuevaImg && $imgActual) {
+                $rutaVieja = __DIR__ . '/../' . $imgActual;
+                if (file_exists($rutaVieja)) { @unlink($rutaVieja); }
+            }
+
+            $stmt = mysqli_prepare($conexion,
+                "UPDATE productos SET nombre=?,descripcion=?,precio=?,stock=?,imagen=?,disponible=?,id_categoria=?,favorito=?,estrella=? WHERE id_producto=?");
+            if ($stmt) {
+                mysqli_stmt_bind_param($stmt,"ssdisiiiii",$nombre,$desc,$precio,$stock,$imagen,$disp,$id_cat,$fav,$est,$id);
+                if (mysqli_stmt_execute($stmt)) {
+                    $msg = "Producto actualizado ✅";
+                    $msg_tipo = 'success';
+                } else {
+                    $msg = "Error al actualizar el producto. Intenta nuevamente.";
+                    $msg_tipo = 'error';
+                }
+                mysqli_stmt_close($stmt);
             } else {
-                $msg = "Error al actualizar el producto. Intenta nuevamente.";
+                $msg = "Error interno al preparar la consulta.";
                 $msg_tipo = 'error';
             }
-            mysqli_stmt_close($stmt);
-        } else {
-            $msg = "Error interno al preparar la consulta.";
-            $msg_tipo = 'error';
         }
     }
 }
 
-// ELIMINAR
+// ─── ELIMINAR ──────────────────────────────────────────────────────────────
 if (isset($_GET['eliminar'])) {
     $id = intval($_GET['eliminar']);
+    $stmtImg = mysqli_prepare($conexion,"SELECT imagen FROM productos WHERE id_producto=?");
+    mysqli_stmt_bind_param($stmtImg,"i",$id);
+    mysqli_stmt_execute($stmtImg);
+    $resImg = mysqli_fetch_assoc(mysqli_stmt_get_result($stmtImg));
+    if ($resImg && $resImg['imagen']) {
+        $ruta = __DIR__ . '/../' . $resImg['imagen'];
+        if (file_exists($ruta)) { @unlink($ruta); }
+    }
     $stmt = mysqli_prepare($conexion,"DELETE FROM productos WHERE id_producto=?");
     mysqli_stmt_bind_param($stmt,"i",$id);
     mysqli_stmt_execute($stmt);
     $msg = "Producto eliminado ✅";
 }
 
-// Cargar producto para editar
+// ─── Cargar producto para editar ────────────────────────────────────────────
 $editar = null;
 if (isset($_GET['editar'])) {
     $id = intval($_GET['editar']);
@@ -96,9 +154,9 @@ if (isset($_GET['editar'])) {
     $editar = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt));
 }
 
-$productos = mysqli_query($conexion,
+$productos   = mysqli_query($conexion,
     "SELECT p.*, c.nombre AS nombre_cat FROM productos p LEFT JOIN categorias c ON p.id_categoria=c.id_categoria ORDER BY p.id_producto DESC");
-$categorias = mysqli_fetch_all(mysqli_query($conexion,"SELECT * FROM categorias ORDER BY nombre"), MYSQLI_ASSOC);
+$categorias  = mysqli_fetch_all(mysqli_query($conexion,"SELECT * FROM categorias ORDER BY nombre"), MYSQLI_ASSOC);
 ?>
 <?php $active_page = 'productos'; ?>
 <!DOCTYPE html>
@@ -109,6 +167,7 @@ $categorias = mysqli_fetch_all(mysqli_query($conexion,"SELECT * FROM categorias 
 <title>Productos - Brisamar Admin</title>
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+<link rel="stylesheet" href="../assets/css/admin_productos.css">
 </head>
 <body>
 <?php include('_admin_layout.php'); ?>
@@ -120,37 +179,84 @@ $categorias = mysqli_fetch_all(mysqli_query($conexion,"SELECT * FROM categorias 
 </div>
 
 <?php if($msg): ?>
-<div class="alert-dark-success" style="<?php echo $msg_tipo==='error' ? 'background:rgba(244,67,54,.12);border-color:rgba(244,67,54,.3);color:#ef9a9a;' : ''; ?>">
+<div class="alert-dark-success <?php echo $msg_tipo==='error' ? 'alert-error-custom' : ''; ?>">
     <i class="fas <?php echo $msg_tipo==='error' ? 'fa-triangle-exclamation' : 'fa-check-circle'; ?>"></i> <?php echo $msg; ?>
 </div>
 <?php endif; ?>
 
-<!-- FORMULARIO -->
+<!-- ══ FORMULARIO ══════════════════════════════════════════════════════════ -->
 <div class="card-dark">
     <h4><i class="fas fa-<?php echo $editar ? 'pen' : 'plus'; ?>"></i> <?php echo $editar ? 'Editar Producto' : 'Nuevo Producto'; ?></h4>
-    <form method="POST" class="form-dark">
+    <form method="POST" enctype="multipart/form-data" class="form-dark">
         <?php if($editar): ?><input type="hidden" name="id_producto" value="<?php echo $editar['id_producto']; ?>"><?php endif; ?>
         <div class="row g-3">
+
+            <!-- Nombre -->
             <div class="col-md-6">
                 <div class="form-group-dark"><label>Nombre</label>
                 <input type="text" name="nombre" required value="<?php echo htmlspecialchars($editar['nombre'] ?? ''); ?>"></div>
             </div>
+
+            <!-- Precio -->
             <div class="col-md-3">
                 <div class="form-group-dark"><label>Precio (S/)</label>
                 <input type="number" name="precio" step="0.01" required value="<?php echo $editar['precio'] ?? ''; ?>"></div>
             </div>
+
+            <!-- Stock -->
             <div class="col-md-3">
                 <div class="form-group-dark"><label>Stock</label>
                 <input type="number" name="stock" required value="<?php echo $editar['stock'] ?? 0; ?>"></div>
             </div>
+
+            <!-- Descripción -->
             <div class="col-md-6">
                 <div class="form-group-dark"><label>Descripción</label>
                 <textarea name="descripcion" rows="2"><?php echo htmlspecialchars($editar['descripcion'] ?? ''); ?></textarea></div>
             </div>
+
+            <!-- ── IMAGEN ──────────────────────────────────────────────────── -->
             <div class="col-md-6">
-                <div class="form-group-dark"><label>URL de Imagen</label>
-                <input type="text" name="imagen" placeholder="https://..." value="<?php echo htmlspecialchars($editar['imagen'] ?? ''); ?>"></div>
+                <div class="form-group-dark">
+                    <label><?php echo $editar ? 'Cambiar imagen del producto' : 'Imagen del producto'; ?></label>
+
+                    <?php if ($editar): ?>
+                        
+                        <?php if (!empty($editar['imagen'])): ?>
+                        <div class="current-img-box" id="currentImgBox">
+                            <img src="../<?php echo htmlspecialchars($editar['imagen']); ?>"
+                                 onerror="this.src='https://via.placeholder.com/68x68/2a2a2a/666?text=?'">
+                            <div class="ci-info">
+                                <div class="ci-label">Imagen actual</div>
+                                <div class="ci-name"><?php echo htmlspecialchars(basename($editar['imagen'])); ?></div>
+                            </div>
+                        </div>
+                        <?php endif; ?>
+                        <input type="hidden" name="imagen_actual" value="<?php echo htmlspecialchars($editar['imagen'] ?? ''); ?>">
+                        <p class="info-text-sm">
+                            <i class="fas fa-info-circle"></i> Selecciona un archivo nuevo para reemplazarla. Si no seleccionas nada, se conservará la imagen actual.
+                        </p>
+                    <?php endif; ?>
+
+                    <div class="upload-zone" id="uploadZone">
+                        <input type="file" name="imagen_archivo" id="imagenArchivo" accept="image/*">
+                        <div class="uz-icon"><i class="fas fa-cloud-upload-alt"></i></div>
+                        <div class="uz-text">
+                            <strong>Haz clic o arrastra</strong> una imagen aquí<br>
+                            <span>JPG, PNG, WEBP o GIF · Máx. recomendado 5 MB</span>
+                        </div>
+                    </div>
+
+                    <div class="img-preview-wrap" id="imgPreviewWrap">
+                        <img id="imgPreview" src="" alt="Vista previa">
+                        <button type="button" class="btn-remove-img" id="btnRemoveImg" title="Quitar imagen seleccionada">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                </div>
             </div>
+
+            <!-- Categoría -->
             <div class="col-md-6">
                 <div class="form-group-dark"><label>Categoría</label>
                 <select name="id_categoria">
@@ -162,18 +268,22 @@ $categorias = mysqli_fetch_all(mysqli_query($conexion,"SELECT * FROM categorias 
                     <?php endforeach; ?>
                 </select></div>
             </div>
-            <div class="col-md-6" style="display:flex;gap:24px;align-items:center;padding-top:8px;">
-                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:rgba(255,255,255,.7);font-size:14px;text-transform:none;letter-spacing:0;">
-                    <input type="checkbox" name="disponible" <?php echo (!$editar || $editar['disponible']) ? 'checked' : ''; ?> style="width:16px;height:16px;"> Disponible
+
+            <!-- Checkboxes -->
+            <div class="col-md-6 checkbox-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" name="disponible" <?php echo (!$editar || $editar['disponible']) ? 'checked' : ''; ?> class="checkbox-input"> Disponible
                 </label>
-                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:rgba(255,255,255,.7);font-size:14px;text-transform:none;letter-spacing:0;">
-                    <input type="checkbox" name="favorito" <?php echo ($editar && $editar['favorito']) ? 'checked' : ''; ?> style="width:16px;height:16px;"> Favorito
+                <label class="checkbox-label">
+                    <input type="checkbox" name="favorito" <?php echo ($editar && $editar['favorito']) ? 'checked' : ''; ?> class="checkbox-input"> Favorito
                 </label>
-                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:rgba(255,255,255,.7);font-size:14px;text-transform:none;letter-spacing:0;">
-                    <input type="checkbox" name="estrella" <?php echo ($editar && $editar['estrella']) ? 'checked' : ''; ?> style="width:16px;height:16px;"> Estrella
+                <label class="checkbox-label">
+                    <input type="checkbox" name="estrella" <?php echo ($editar && $editar['estrella']) ? 'checked' : ''; ?> class="checkbox-input"> Estrella
                 </label>
             </div>
-            <div class="col-12" style="display:flex;gap:10px;">
+
+            <!-- Botones -->
+            <div class="col-12 btn-group-flex">
                 <button type="submit" name="<?php echo $editar ? 'editar' : 'crear'; ?>" class="btn-red">
                     <i class="fas fa-<?php echo $editar ? 'save' : 'plus'; ?>"></i>
                     <?php echo $editar ? 'Guardar cambios' : 'Crear Producto'; ?>
@@ -182,11 +292,12 @@ $categorias = mysqli_fetch_all(mysqli_query($conexion,"SELECT * FROM categorias 
                     <a href="productos.php" class="btn-outline-dark">Cancelar</a>
                 <?php endif; ?>
             </div>
+
         </div>
     </form>
 </div>
 
-<!-- TABLA -->
+<!-- ══ TABLA ═══════════════════════════════════════════════════════════════ -->
 <div class="card-dark">
     <h4><i class="fas fa-list"></i> Lista de Productos (<?php echo mysqli_num_rows($productos); ?>)</h4>
     <table class="dark-table">
@@ -196,15 +307,25 @@ $categorias = mysqli_fetch_all(mysqli_query($conexion,"SELECT * FROM categorias 
         <tbody>
         <?php while($p = mysqli_fetch_assoc($productos)): ?>
         <tr>
-            <td style="color:rgba(255,255,255,.4);"><?php echo $p['id_producto']; ?></td>
-            <td><img src="<?php echo htmlspecialchars($p['imagen']); ?>" style="width:52px;height:52px;object-fit:cover;border-radius:8px;background:#2a2a2a;"
-                     onerror="this.style.display='none'"></td>
+            <td class="text-muted-col"><?php echo $p['id_producto']; ?></td>
+            <td>
+                <?php
+                // Soporta rutas relativas guardadas (images/productos/...) y URLs externas
+                $imgSrc = $p['imagen'] ?? '';
+                if ($imgSrc && !preg_match('/^https?:\/\//', $imgSrc)) {
+                    $imgSrc = '../' . ltrim($imgSrc, '/');
+                }
+                ?>
+                <img src="<?php echo htmlspecialchars($imgSrc); ?>"
+                     class="prod-img-sm"
+                     onerror="handleImgError(this)">
+            </td>
             <td>
                 <strong><?php echo htmlspecialchars($p['nombre']); ?></strong>
-                <div style="font-size:12px;color:rgba(255,255,255,.35);margin-top:2px;"><?php echo htmlspecialchars(substr($p['descripcion'],0,40)); ?>...</div>
+                <div class="desc-sm"><?php echo htmlspecialchars(substr($p['descripcion'],0,40)); ?>...</div>
             </td>
-            <td><span style="background:#2a2a2a;padding:3px 10px;border-radius:20px;font-size:12px;"><?php echo htmlspecialchars($p['nombre_cat'] ?? '-'); ?></span></td>
-            <td style="font-weight:700;">S/ <?php echo number_format($p['precio'],2); ?></td>
+            <td><span class="badge-cat"><?php echo htmlspecialchars($p['nombre_cat'] ?? '-'); ?></span></td>
+            <td class="text-bold-col">S/ <?php echo number_format($p['precio'],2); ?></td>
             <td><?php echo $p['stock']; ?></td>
             <td>
                 <?php if($p['disponible']): ?>
@@ -213,8 +334,8 @@ $categorias = mysqli_fetch_all(mysqli_query($conexion,"SELECT * FROM categorias 
                     <span class="badge-estado badge-cancelado">Inactivo</span>
                 <?php endif; ?>
             </td>
-            <td><?php echo $p['favorito'] ? '⭐' : '<span style="color:rgba(255,255,255,.2)">—</span>'; ?></td>
-            <td><?php echo $p['estrella'] ? '🌟' : '<span style="color:rgba(255,255,255,.2)">—</span>'; ?></td>
+            <td><?php echo $p['favorito'] ? '⭐' : '<span class="empty-dash">—</span>'; ?></td>
+            <td><?php echo $p['estrella'] ? '🌟' : '<span class="empty-dash">—</span>'; ?></td>
             <td>
                 <div class="d-flex gap-2">
                     <a href="productos.php?editar=<?php echo $p['id_producto']; ?>" class="btn-edit-dark"><i class="fas fa-pen"></i></a>
@@ -227,6 +348,9 @@ $categorias = mysqli_fetch_all(mysqli_query($conexion,"SELECT * FROM categorias 
     </table>
 </div>
 </div>
+
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
+<script src="../assets/js/admin_productos.js"></script>
 </body>
 </html>

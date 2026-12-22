@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * ============================================================
  * ARCHIVO: delivery.php
@@ -16,6 +16,8 @@ iniciar_sesion_segura();
 if (!validar_rol('delivery')) {
     redirigir('cliente/login.php');
 }
+
+/** @var mysqli $conexion */
 
 $csrf_token = generar_token_csrf();
 $id_repartidor = intval($_SESSION['usuario']);
@@ -108,6 +110,10 @@ foreach ($pedidos_asignados as $pedido) {
     }
 }
 
+/**
+ * @param string $estado
+ * @return string
+ */
 function tipo_badge($estado) {
     switch ($estado) {
         case 'ir a recoger': return 'badge-preparando';
@@ -136,7 +142,15 @@ function tipo_badge($estado) {
                 <h1>Pedidos asignados</h1>
                 <p class="delivery-description">Revisa tus entregas, actualiza estados y visualiza el detalle completo de cada pedido asignado.</p>
             </div>
-            <a href="logout.php" class="btn-delivery btn-delivery-secondary">Cerrar sesión</a>
+            <div class="header-actions">
+                <div class="delivery-notifications">
+                    <button id="notifBtn" class="notif-btn" aria-label="Notificaciones">
+                        <i class="fas fa-bell"></i>
+                    </button>
+                    <div id="notifPanel" class="notif-panel" aria-hidden="true"></div>
+                </div>
+                <a href="logout.php" class="btn-delivery btn-delivery-secondary">Cerrar sesión</a>
+            </div>
         </section>
 
         <section class="delivery-stats" aria-label="Resumen de pedidos">
@@ -264,5 +278,8 @@ function tipo_badge($estado) {
             </section>
         <?php endif; ?>
     </main>
+    
+
+    <script src="assets/js/delivery.js"></script>
 </body>
 </html>
